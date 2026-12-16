@@ -1,0 +1,25 @@
+{
+  "id": "./한글게임.html",
+  "name": "한글 놀이",
+  "short_name": "한글 놀이",
+  "lang": "ko",
+  "start_url": "../한글게임.html",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#fff8c6",
+  "theme_color": "#7fd8ff",
+  "icons": [
+    {
+      "src": "./hangul-play-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./hangul-play-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
