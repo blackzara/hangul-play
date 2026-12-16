@@ -300,21 +300,6 @@ body{
   gap: 10px;
 }
 
-.hangulIcon{
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  flex:none;
-  width:1.42em;
-  height:1.42em;
-  border-radius:.34em;
-  background:#fff8e6;
-  color:#804000;
-  font-weight:800;
-  line-height:1;
-  vertical-align:middle;
-}
-
 .menuBtn:active{
   transform: scale(0.97);
 }
@@ -877,10 +862,10 @@ body{
       <button class="menuBtn tileWordBtn" type="button" onclick="openMode('word','tiles')">🧩 낱말 퍼즐 놀이</button>
     </div>
     <div class="homeMenuRow" data-menu-key="voice">
-      <button class="menuBtn voiceWordBtn" type="button" onclick="openWordPlaySetup('voice')">🎧 듣고 말하기 놀이</button>
+      <button class="menuBtn voiceWordBtn" type="button" onclick="openWordPlaySetup('voice')"><span aria-hidden="true">🗣️</span> 듣고 말하기 놀이</button>
     </div>
     <div class="homeMenuRow" data-menu-key="write">
-      <button class="menuBtn wordAll" type="button" onclick="openWordPlaySetup('write')"><span class="hangulIcon" aria-hidden="true">가</span>듣고 쓰기 놀이</button>
+      <button class="menuBtn wordAll" type="button" onclick="openWordPlaySetup('write')"><span aria-hidden="true">✍️</span> 듣고 쓰기 놀이</button>
     </div>
     <div class="homeMenuRow" data-menu-key="chain">
       <button id="wordChainButton" class="menuBtn wordChainBtn" type="button" onclick="openWordChain()"><span aria-hidden="true">📖</span>끝말 잇기 놀이</button>
@@ -2266,7 +2251,7 @@ let currentMode = null;
  */
 let wordPlayStyle='write';
 const wordPlayTitles={write:'듣고 쓰기 놀이',voice:'듣고 말하기 놀이',tiles:'낱말 퍼즐 놀이'};
-const wordPlayIcons={write:'<span class="hangulIcon" aria-hidden="true">가</span>',voice:'🎧',tiles:'🧩'};
+const wordPlayIcons={write:'<span aria-hidden="true">✍️</span>',voice:'<span aria-hidden="true">🗣️</span>',tiles:'🧩'};
 let wordTileDrag=null;
 let currentAnswer = '';
 let currentChars = [];
