@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
 소스 구성 안내
-이 파일은 화면 마크업, 스타일, 낱말 데이터, 게임 로직을 한곳에 둔 단일 HTML이다.
+이 파일은 화면 마크업, 스타일, 게임 로직을 담는다. 그림 놀이 낱말은 resources/word-play.json에서 불러온다.
 홈에서 듣고 쓰기, 듣고 말하기, 낱말 퍼즐은 공통 문제 화면으로 들어간다. 낱말 연결과 끝말 잇기는 화면과 진행 상태가 각각 따로 있다.
 칭찬 기록과 도장 편집기는 대화상자에서 열고, 설정은 별도 화면으로 전환한다.
 기기 안의 자동 저장과 JSON 기록 파일은 저장 항목이 다르다. 자세한 범위는 snapshot 및 exportRecord 주석을 참고한다.
@@ -865,7 +865,11 @@ body{
   </div>
   <button id="homeMenuOrderBtn" class="homeMenuOrderBtn" type="button" aria-label="홈 메뉴 편집" aria-pressed="false" aria-controls="homeMenu"><span aria-hidden="true">⚙️</span></button>
 
-  <div id="homeMenu" class="menu">
+  <div id="wordDataNotice" style="text-align:center">
+    <p id="wordDataStatus" role="status">낱말을 불러오는 중이에요.</p>
+    <button id="wordDataRetry" class="navBtn" type="button" hidden onclick="initializeApp()">다시 불러오기</button>
+  </div>
+  <div id="homeMenu" class="menu" inert>
     <div class="homeMenuRow" data-menu-key="pair">
       <button id="pairGameButton" class="menuBtn pairGameBtn" type="button" onclick="openPairGame()">🔗 낱말 연결 놀이</button>
     </div>
@@ -2114,8 +2118,9 @@ function setupDesigner(save){
   };
 }
 /*
- * 공통 그림 낱말 사전. 각 원본 항목은 OpenMoji 코드와 한글 낱말 쌍이다.
- * initWordPools에서 범주별로 정리하고 그림 코드와 낱말 중복을 제거한다. 각 항목에 SVG 주소와 즉시 표시할 유니코드 이모지를 함께 둔다.
+ * 공통 그림 낱말 목록의 각 항목에는 낱말(word), OpenMoji 코드(openMoji), 범주(category)가 들어 있다.
+ * 한국어기초사전과 Unicode CLDR 한국어 이름, OpenMoji 그림(CC BY-SA 4.0)을 대조해 정리한 자료다.
+ * 목록을 한 번 불러와 그림 코드와 낱말의 중복을 거르고, 난이도별 출제 범위와 SVG 주소를 만든다.
  */
 const OPENMOJI_SVG_BASE = 'https://openmoji.org/data/color/svg/';
 // OpenMoji 사이트에 아직 공개되지 않은 도안은 같은 프로젝트의 확인된 리비전에서 읽는다.
@@ -2139,215 +2144,39 @@ function isPureKoreanWord(text) {
   return typeof text === 'string' && /^[가-힣\s]+$/.test(text.trim()) && /[가-힣]/.test(text);
 }
 
-const CATEGORY_ORDER = [
-  '동물',
-  '과일',
-  '채소',
-  '음식',
-  '탈것',
-  '학용품',
-  '생활용품',
-  '가전제품',
-  '직업',
-  '추가 낱말'
-];
+const WORD_PLAY_DATA_URL = './resources/word-play.json';
+let directory = new Map();
+const agePools = {};
 
-// 5세 아이가 쉽게 이해하고 그림과 바로 매칭되는 단어만 엄선한 데이터
-const CHILD_WORDS = {
-  '추가 낱말': [
-    ['1F333','나무'],['1F30A','파도'],['1F3D6','바다'],['1FAA8','바위'],['1F98A','여우'],
-    ['1F99B','하마'],['1F439','햄스터'],['1F99C','앵무새'],['1F99A','공작'],['1FABC','해파리'],
-    ['1F994','고슴도치'],['1F9A9','홍학'],['1F999','라마'],['1FACE','무스'],['1F99E','바다가재'],
-    ['1F98C','사슴'],['1FABF','거위'],['1F9A6','수달'],['1F98E','도마뱀'],['1F9A7','오랑우탄'],
-    ['1F5FA','지도'],['1FA80','요요'],['1F6F6','카누'],['1F9FA','바구니'],['1F452','모자'],['1FAD6','주전자'],['1F9CA','얼음'],['1FAAD','부채'],
-    ['1F346','가지'],['1F336','고추'],['1F95D','키위'],['1F34B','레몬'],
-    ['1F96D','망고'],['1FAD1','아보카도'],['1F95F','만두'],['1F32E','타코'],['1F36E','푸딩'],
-    ['1F32D','핫도그'],['1F374','포크'],['1F9C0','치즈'],['1F95E','팬케이크'],['1F9C7','와플'],
-    ['1F990','새우'],['1FAD0','블루베리'],['1F3A0','회전목마'],['1F3A1','관람차'],
-    ['1F3A2','롤러코스터'],['1F3D5','텐트'],['1F3C0','농구공'],['1F94B','도복'],['1F6F4','킥보드'],
-    ['1F3F9','화살'],['1F9E8','폭죽'],['1FA81','연'],['2699','톱니바퀴'],['1F4CC','압정'],
-    ['1FA70','발레화'],['1F9E2','야구모자'],['1F3E0','주택'],['1F3EB','학교'],['1F6B8','횡단보도'],
-    ['1F342','낙엽'],['1F343','나뭇잎'],['1FAB7','연꽃'],['1F344','버섯'],['1F335','선인장'],
-    ['1F9C4','마늘'],['1FADA','생강'],['1F357','닭고기'],['1F9F6','실타래'],['1F338','꽃잎'],['1F48A','물약']
-  ],
-  '동물': [
-    ['1F436','강아지'],['1F431','고양이'],['1F42D','생쥐'],['1F430','토끼'],['1F43F','다람쥐'],['1F43B','곰'],
-    ['1F414','닭'],['1F424','병아리'],['1F426','새'],['1F427','펭귄'],['1F54A','비둘기'],['1F986','오리'],
-    ['1F438','개구리'],['1F422','거북이'],['1F40D','뱀'],['1F432','용'],['1F995','공룡'],['1F433','고래'],
-    ['1F41F','물고기'],['1F98B','나비'],['1F41C','개미'],['1F41D','꿀벌'],['1F435','원숭이'],['1F981','사자'],
-    ['1F42F','호랑이'],['1F434','말'],['1F42E','소'],['1F437','돼지'],['1F411','양'],['1F992','기린'],
-    ['1F418','코끼리']
-  ],
-  '과일': [
-    ['1F347','포도'],['1F349','수박'],['1F34A','귤'],['1F34C','바나나'],['1F34E','사과'],['1F350','배'],
-    ['1F351','복숭아'],['1F352','체리'],['1F353','딸기']
-  ],
-  '채소': [
-    ['1F345','토마토'],['1F954','감자'],['1F955','당근'],['1F33D','옥수수'],['1F952','오이'],['1F96C','배추'],
-    ['1F330','밤'],['1F360','고구마']
-  ],
-  '음식': [
-    ['1F35E','식빵'],['1F356','고기'],['1F354','햄버거'],['1F355','피자'],['1F95A','달걀'],['1F371','도시락'],
-    ['1F35A','쌀밥'],['1F35C','라면'],['1F367','빙수'],['1F368','아이스크림'],['1F369','도넛'],['1F36A','쿠키'],
-    ['1F382','케이크'],['1F36B','초콜릿'],['1F36C','사탕'],['1F95B','우유']
-  ],
-  '탈것': [
-    ['1F682','기차'],['1F684','고속열차'],['1F687','지하철'],['1F68C','버스'],['1F690','승합차'],['1F691','구급차'],
-    ['1F692','소방차'],['1F693','경찰차'],['1F695','택시'],['1F697','자동차'],['1F3CD','오토바이'],['1F6B2','자전거'],
-    ['1F6F4','킥보드'],['1F6F9','스케이트보드'],['1F6A2','보트'],['2708','비행기'],['1F681','헬리콥터'],['1F680','로켓'],
-    ['1F6F8','우주선']
-  ],
-  '학용품': [
-    ['270F','연필'],['1F58D','크레파스'],['2702','가위'],['1F4D3','공책'],['1F4DA','책'],['1F392','책가방'],
-    ['1F50D','돋보기']
-  ],
-  '생활용품': [
-    ['1F9F4','로션'],['1F9F9','빗자루'],['1F9FB','휴지'],['1F9FC','비누'],['1FA91','의자'],['1FA9E','거울'],
-    ['1FA9F','창문'],['1FAA5','칫솔'],['1F6AA','문'],['1F6CF','침대'],['1F6CB','소파'],['1F6BD','변기'],
-    ['1F6BF','샤워기'],['1F6C1','욕조'],['1F9F3','여행가방'],['2602','우산'],['1F453','안경'],['1F576','선글라스'],
-    ['1F97D','물안경'],['1F455','티셔츠'],['1F456','청바지'],['1F9E3','목도리'],['1F9E4','장갑'],['1F9E5','코트'],
-    ['1F9E6','양말'],['1F457','원피스'],['1F45B','지갑'],['1F45E','구두'],['1F45F','운동화'],['1F451','왕관'],
-    ['1F9E2','야구모자'],['1FA96','안전모'],['1F48D','반지'],['1F484','립스틱'],['1F48E','보석'],['1F511','열쇠'],
-    ['1F512','자물쇠'],['1F528','망치'],['1F9F2','자석'],['1FA9C','사다리'],['1F56F','양초'],['1F6D2','쇼핑카트'],
-    ['1F381','선물상자'],['1F388','풍선'],['1F9F8','곰인형'],['26BD','축구공'],['26BE','야구공'],['1F3C0','농구공'],
-    ['1F3D0','배구공'],['1F3BE','테니스공'],['1F3B8','기타'],['1F3B9','피아노'],['1F941','북'],['1F3BB','바이올린'],
-    ['1F3BA','트럼펫'],['1F4E6','상자'],['2709','편지'],['1F4EE','우체통'],['1F5D1','휴지통']
-  ],
-  '가전제품': [
-    ['1F4FA','텔레비전'],['1F4FB','라디오'],['1F4BB','노트북'],['1F5A5','컴퓨터'],['2328','키보드'],['1F5B1','마우스'],
-    ['1F4F1','스마트폰'],['1F4DE','전화기'],['1F4F7','카메라'],['1F526','손전등'],['1F4A1','전구'],['1F50B','건전지'],
-    ['1F50A','스피커'],['1F3A7','헤드폰'],['1F3A4','마이크'],['23F0','알람시계'],['231A','손목시계'],['1F3AE','게임기']
-  ],
-  '직업': [
-    ['1F468-200D-2695','의사'],['1F468-200D-1F393','학생'],['1F468-200D-1F3EB','선생님'],['1F468-200D-1F33E','농부'],
-    ['1F468-200D-1F373','요리사'],['1F468-200D-1F3A4','가수'],['1F468-200D-1F3A8','화가'],['1F468-200D-2708','조종사'],
-    ['1F468-200D-1F680','우주비행사'],['1F468-200D-1F692','소방관'],['1F46E','경찰관'],['1F977','닌자'],['1F934','왕자'],
-    ['1F478','공주'],['1F47C','천사'],['1F385','산타'],['1F9B8','영웅'],['1F9D9','마법사'],['1F9DA','요정'],
-    ['1F9DC','인어'],['1F487','미용사']
-  ]
-};
+async function loadPictureWords() {
+  const response = await fetch(WORD_PLAY_DATA_URL,{signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw new Error('그림 낱말 목록 응답 오류');
+  const rows = await response.json();
+  if(!Array.isArray(rows)||!rows.length)throw new Error('그림 낱말 목록이 비어 있어요.');
 
-/*
- * 한국어기초사전 명사에서 OpenMoji 그림으로 뜻을 알아볼 수 있는 항목을 검토해 추가했다.
- * Unicode CLDR 한국어 이름을 후보로 삼고 사전 뜻풀이와 OpenMoji 도안을 대조했다.
- * 출처: https://github.com/unicode-org/cldr · https://openmoji.org/ (그림 CC BY-SA 4.0)
- */
-const DICTIONARY_PICTURE_WORDS = {
-  '동물': [
-    ['1F98D','고릴라'],['1F9AE','안내견'],['1F406','표범'],['1FACF','당나귀'],
-    ['1F993','얼룩말'],['1F404','젖소'],['1F417','멧돼지'],['1F410','염소'],
-    ['1F42A','낙타'],['1F9A3','매머드'],['1F98F','코뿔소'],['1F987','박쥐'],
-    ['1F43B-200D-2744-FE0F','북극곰'],['1F428','코알라'],['1F998','캥거루'],['1F983','칠면조'],
-    ['1F413','수탉'],['1F985','독수리'],['1F9A2','백조'],['1F989','부엉이'],
-    ['1F40A','악어'],['1F42C','돌고래'],['1F420','열대어'],['1F421','복어'],
-    ['1F988','상어'],['1F419','문어'],['1F991','오징어'],['1F40C','달팽이'],
-    ['1FAB2','딱정벌레'],['1F41E','무당벌레'],['1F997','귀뚜라미'],['1FAB3','바퀴벌레'],
-    ['1F577','거미'],['1F982','전갈'],['1F99F','모기'],['1FAB0','파리'],
-    ['1FAB1','지렁이']
-  ],
-  '과일': [
-    ['1F348','멜론'],['1F34D','파인애플'],['1F965','코코넛']
-  ],
-  '채소': [
-    ['1F966','브로콜리'],['1F9C5','양파'],['1F95C','땅콩']
-  ],
-  '음식': [
-    ['1F956','바게트'],['1F96F','베이글'],['1F969','고깃덩이'],['1F953','베이컨'],
-    ['1F35F','감자튀김'],['1F96A','샌드위치'],['1F37F','팝콘'],['1F9C8','버터'],
-    ['1F9C2','소금'],['1F96B','통조림'],['1F35B','카레라이스'],['1F35D','스파게티'],
-    ['1F363','초밥'],['1F364','새우튀김'],['1F365','어묵'],['1F967','파이'],
-    ['1F379','음료수'],['1FADD','피클'],['1F359','주먹밥']
-  ],
-  '탈것': [
-    ['1F683','전철'],['1F688','경전철'],['1F6F5','스쿠터'],['26F5','돛단배'],
-    ['1F6A4','쾌속정'],['1F6F3','여객선'],['1F6E5','모터보트'],['1F6E9','경비행기'],
-    ['1F6A1','케이블카'],['1F6F0','인공위성'],['1F69A','트럭']
-  ],
-  '학용품': [
-    ['1F9EE','주판'],['1F4F0','신문'],['1F58B','만년필'],['1F4CE','클립'],
-    ['1F3A8','팔레트'],['1FA8C','지우개'],['1F516','책갈피']
-  ],
-  '생활용품': [
-    ['1F485','매니큐어'],['1F9ED','나침반'],['1F373','프라이팬'],['1F37C','젖병'],
-    ['1F962','젓가락'],['1F944','숟가락'],['1F321','온도계'],['1F380','리본'],
-    ['1F3AB','티켓'],['1F3C6','트로피'],['1F947','금메달'],['1F948','은메달'],
-    ['1F949','동메달'],['1F94F','원반'],['1F945','골대'],['1F3A3','낚싯대'],
-    ['1F3BF','스키'],['1F6F7','썰매'],['1F52B','물총'],['1F3B2','주사위'],
-    ['1F9E9','퍼즐'],['1F3AD','가면'],['1FAA1','바늘'],['1F9BA','구명조끼'],
-    ['1F454','넥타이'],['1FA73','반바지'],['1F45C','핸드백'],['1F6CD','쇼핑백'],
-    ['1F97E','등산화'],['1F460','하이힐'],['1F461','샌들'],['1F462','부츠'],
-    ['1FAAE','머리빗'],['1F3B5','음표'],['1F3B7','색소폰'],['1FA8A','트롬본'],
-    ['1FA97','아코디언'],['1FA88','플루트'],['1FA89','하프'],['1F3F7','라벨'],
-    ['1FA99','동전'],['1F4B5','달러'],['1F4B6','유로'],['1F9FE','영수증'],
-    ['1F4C5','달력'],['1FA93','도끼'],['26CF','곡괭이'],['1FA83','부메랑'],
-    ['1F6E1','방패'],['1FA9B','드라이버'],['26D3','쇠사슬'],['1FA9D','갈고리'],
-    ['1F52C','현미경'],['1F52D','망원경'],['1F489','주사기'],['1FA79','반창고'],
-    ['1FA7C','목발'],['1FA7A','청진기'],['1F9F7','옷핀'],['1F9FD','스펀지'],
-    ['1FAA7','플래카드'],['1FAAA','신분증'],['231B','모래시계']
-  ],
-  '가전제품': [
-    ['1F4E2','확성기'],['1F4DF','삐삐'],['1F4E0','팩스'],['1F5A8','프린터']
-  ],
-  '직업': [
-    ['1F9D1-200D-2696-FE0F','판사'],['1F9D1-200D-1F527','정비공'],['1F9D1-200D-1F4BC','회사원'],['1F9D1-200D-1F52C','과학자'],
-    ['1F575','탐정']
-  ],
-  '추가 낱말': [
-    ['1F91A','손등'],['270B','손바닥'],['270A','주먹'],['1F91D','악수'],
-    ['1F933','셀카'],['1F4AA','알통'],['1FAC0','심장'],['1F9B7','이빨'],
-    ['1F9B4','뼈다귀'],['1F476','아기'],['1F9D2','어린이'],['1F466','남자아이'],
-    ['1F467','여자아이'],['1F468','남자'],['1F469','여자'],['1F9D3','노인'],
-    ['1F474','할아버지'],['1F475','할머니'],['1F930','임산부'],['1F6B6','보행자'],
-    ['1F46A','가족'],['1F463','발자국'],['1FAB6','깃털'],['1FABD','날개'],
-    ['1F578','거미줄'],['1F490','꽃다발'],['1F339','장미꽃'],['1F33B','해바라기'],
-    ['1F337','튤립'],['1F331','새싹'],['1F332','소나무'],['1F334','야자수'],
-    ['2618','토끼풀'],['1F341','단풍잎'],['1F30B','화산'],['1F3DC','사막'],
-    ['1F3DF','경기장'],['1F9F1','벽돌'],['1FAB5','목재'],['1F6D6','오두막'],
-    ['1F3E2','빌딩'],['1F3E4','우체국'],['1F3E5','병원'],['1F3E6','은행'],
-    ['1F3E8','호텔'],['1F3EA','편의점'],['1F3EC','백화점'],['1F3ED','공장'],
-    ['26EA','교회'],['1F305','일출'],['1F307','일몰'],['1F6DD','미끄럼틀'],
-    ['1F689','기차역'],['1F6A8','사이렌'],['1FA82','낙하산'],['1F315','보름달'],
-    ['1F319','초승달'],['2600','태양'],['1F320','별똥별'],['1F30C','은하수'],
-    ['2601','구름'],['1F327','비구름'],['1F32B','안개'],['1F308','무지개'],
-    ['2744','눈송이'],['2603','눈사람'],['2604','혜성'],['1F4A7','물방울'],
-    ['1F384','크리스마스트리'],['1F386','불꽃놀이'],['1F3B3','볼링'],['1F3D1','필드하키'],
-    ['1F3D3','탁구'],['1F3F8','배드민턴'],['1F6FC','롤러스케이트'],['1F4DD','메모'],
-    ['1F4C1','폴더'],['1F4CA','막대그래프'],['1F6D7','엘리베이터'],['1FAE7','거품'],
-    ['1F6D9','등대'],['1F480','해골'],['1F6A6','신호등']
-  ]
-};
-
-const wordPools = {};
-
-function initWordPools() {
+  const words = new Map();
   const seenHex = new Set();
   const seenWord = new Set();
-
-  for (const cat of CATEGORY_ORDER) {
-    const raw = [...(CHILD_WORDS[cat] || []), ...(DICTIONARY_PICTURE_WORDS[cat] || [])];
-    const cleaned = [];
-    for (const [hex, word] of raw) {
-      const upperHex = hex.toUpperCase();
-      const cleanWord = (word || '').trim();
-      const wordKey = cleanWord.replace(/\s+/g, '');
-      if (!isPureKoreanWord(cleanWord)) continue;
-      if (seenHex.has(upperHex) || seenWord.has(wordKey)) continue;
-      seenHex.add(upperHex);
-      seenWord.add(wordKey);
-      cleaned.push({
-        hex: upperHex,
-        word: cleanWord,
-        category: cat,
-        image: openmojiUrl(upperHex),
-        fallbackEmoji: OPENMOJI_UPSTREAM_CODES.has(upperHex) ? '🖼️' : hexToEmoji(upperHex)
-      });
+  for(const row of rows){
+    const word = row?.word?.trim?.();
+    const hex = row?.openMoji?.toUpperCase?.();
+    const category = row?.category?.trim?.();
+    if(!isPureKoreanWord(word)||!hex||!/^[0-9A-F]{4,6}(?:-[0-9A-F]{4,6})*$/.test(hex)||!category){
+      throw new Error('그림 낱말 목록 형식 오류');
     }
-    wordPools[cat] = cleaned;
+    const wordKey = word.replace(/\s+/g,'');
+    if(seenHex.has(hex)||seenWord.has(wordKey))continue;
+    seenHex.add(hex);
+    seenWord.add(wordKey);
+    words.set(word,{hex,word,category,image:openmojiUrl(hex),
+      fallbackEmoji:OPENMOJI_UPSTREAM_CODES.has(hex)?'🖼️':hexToEmoji(hex)});
   }
-}
 
-function getAllWords() {
-  return CATEGORY_ORDER.flatMap(cat => wordPools[cat] || []);
+  directory = words;
+  const all = [...words.values()];
+  for(const age of Object.keys(ageProfiles).map(Number)){
+    agePools[age] = all.filter(item=>fitsAge(item.word,age));
+  }
 }
 
 // 기본 자음 14개 × 기본 모음 10개, 받침 없는 글자
@@ -2450,8 +2279,6 @@ let wordQuizSet = [];
 let wordQuizIndex = 0;
 let wordQuizScore = 0;
 let wordQuizAnswered = [];
-initWordPools();
-const directory=new Map(getAllWords().map(item=>[item.word,item]));
 /*
  * 난이도별 낱말 범위와 낱말 듣기 속도. 내부 난이도 값 5~8은 기존 진도와 호환되는 코드다.
  * 프로필의 실제 나이인 playerAge와 기본 난이도 childAge, 이번 회차의 난이도 roundAge는 각각 다른 값이다.
@@ -2682,10 +2509,6 @@ function fitsAge(word, age){
   if(age===7)return letters.length<=4 && finals.every(n=>!compoundFinals.has(n));
   return true;
 }
-const agePools=Object.fromEntries(Object.keys(ageProfiles).map(value=>{
-  const age=Number(value);
-  return [age,getAllWords().filter(item=>fitsAge(item.word,age))];
-}));
 const isAge = age => Number.isInteger(age) && Object.hasOwn(ageProfiles,age);
 const defaultSettings = {age:5,quizLimit:10,boardKind:'calendar',boardSize:14};
 // The values 5–8 remain the saved difficulty codes for older game records.
@@ -2698,7 +2521,7 @@ function chooseSentenceExamples(count){
   return Array.from({length:count},()=>Math.floor(Math.random()*examplesPerWord));
 }
 /*
- * 회차 복원의 조건. 낱말은 내장 사전에 있어야 하고 문제 배열 및 순서에 중복이 없어야 한다.
+ * 회차 복원의 조건. 낱말은 불러온 그림 낱말 목록에 있어야 하고 문제 배열 및 순서에 중복이 없어야 한다.
  * 현재 인덱스, 문제별 정답 여부, 부분 입력 글자 수와 예문 번호는 해당 배열의 길이와 범위를 기준으로 검증한다.
  * wordState는 이 구조를 만들고 restoreWords는 낱말 이름을 다시 사전 항목으로 연결한다.
  */
@@ -2814,10 +2637,12 @@ function storageNotice(ok){
   storageOK=ok;
   byId('saveNote').textContent=ok?'':'자동 저장이 어려워요. 설정에서 기록을 저장해 주세요.';
 }
-try {
-  const raw=localStorage.getItem(storageKey) || localStorage.getItem('ganada.practice.31');
-  if(raw){const saved=JSON.parse(raw);if(validState(saved))useState(saved);else storageNotice(false)}
-} catch {storageNotice(false)}
+function loadSavedBooks(){
+  try {
+    const raw=localStorage.getItem(storageKey) || localStorage.getItem('ganada.practice.31');
+    if(raw){const saved=JSON.parse(raw);if(validState(saved))useState(saved);else storageNotice(false)}
+  } catch {storageNotice(false)}
+}
 function saveBooks(){
   try {localStorage.setItem(storageKey,snapshot());storageNotice(true)}catch{storageNotice(false)}
 }
@@ -2932,7 +2757,6 @@ function migrateBoards(){
   }
   if(changed)saveBooks();
 }
-migrateBoards();
 /*
  * 과일판의 모양과 칸 수 편집은 이번 달 마지막 빈 판에서 허용한다. 도장이 하나라도 찍히면 해당 판의 설정이 잠긴다.
  * 달력과 과일판의 보기 전환은 별개다. 이전 달이나 이미 찍힌 판은 월과 판 번호를 이동해 열람할 수 있다.
@@ -3517,7 +3341,6 @@ function setQuizLimit(el){
   }
   syncLimit();
 }
-syncLimit();
 let groupSlots=[];
 function moveToUnsolved(b,step){
   const groups=Array.from({length:b.limit},(_,i)=>[2*i,2*i+1]);
@@ -5825,11 +5648,35 @@ function setupHomeMenuOrder(){
 setupHomeMenuOrder();
 setupBoardSwipe();
 
-if(!childName||playerAge===null){
-  if(childName)showProfileAgeStep();
-  else if(playerAge!==null)byId('profileNext').textContent='완료';
-  byId('profileSetup').showModal();
+async function initializeApp(){
+  const status=byId('wordDataStatus');
+  const retry=byId('wordDataRetry');
+  retry.hidden=true;
+  status.textContent='낱말을 불러오는 중이에요.';
+  try{
+    await loadPictureWords();
+  }catch{
+    status.textContent=location.protocol==='file:'
+      ?'낱말 파일을 읽으려면 웹 주소에서 한글 놀이를 열어 주세요.'
+      :'낱말을 불러오지 못했어요. 다시 불러와 주세요.';
+    retry.hidden=false;
+    return;
+  }
+
+  // 문제 배열을 복원하기 전에 그림 낱말 조회와 난이도별 출제 범위를 준비한다.
+  loadSavedBooks();
+  migrateBoards();
+  syncLimit();
+  byId('homeMenu').inert=false;
+  byId('wordDataNotice').hidden=true;
+
+  if(!childName||playerAge===null){
+    if(childName)showProfileAgeStep();
+    else if(playerAge!==null)byId('profileNext').textContent='완료';
+    byId('profileSetup').showModal();
+  }
 }
+initializeApp();
 
 </script>
 
@@ -5873,7 +5720,7 @@ if(!childName||playerAge===null){
 -->
 
 <!--
-[참고 목록 모음 · CHILD_WORDS 기존 188개 단어 제외]
+[그림 낱말 후보 참고 목록 · 실제 출제 목록은 resources/word-play.json]
 
 1. OpenMoji 한글 두 단어 표현 목록 (https://openmoji.org/data/color/svg/{코드}.svg)
 - 바다 거북 | 1F422 | https://openmoji.org/data/color/svg/1F422.svg
