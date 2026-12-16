@@ -16,6 +16,8 @@ python -m http.server 8000
 | [한글게임.html](한글게임.html) | 이전 주소를 열면 현재 게임 주소로 이동 |
 | [resources/word-play.json](resources/word-play.json) | 그림 놀이 공통 낱말 목록. 항목마다 `word`, `openMoji`, `category`를 보관 |
 | [resources/dictionary/](resources/dictionary/) | 끝말 잇기용 명사와 대표 뜻풀이. 첫 음절에 따라 불러오는 JSON 10개와 출처 안내 |
+| [resources/portrait/](resources/portrait/) | 사용자 도장 사진의 얼굴 좌표와 머리카락 분리, 단색 SVG 좌표 생성 |
+| [licenses/](licenses/) | 도장 사진 변환에 사용하는 SDK와 모델의 배포 고지 |
 | [app/](app/) | 설치 매니페스트와 192·512픽셀 아이콘. 앱 시작 주소와 독립 실행 범위를 설정 |
 
 ## 화면, 버튼, 기능
@@ -103,3 +105,15 @@ flowchart TD
 | [Unicode CLDR 한국어 이모지 이름](https://github.com/unicode-org/cldr/blob/main/common/annotations/ko.xml) | 사전 낱말과 OpenMoji 그림을 연결할 후보를 고르는 참고 자료입니다. |
 | [한국어 위키낱말사전 공개 API](https://ko.wiktionary.org/w/api.php) | 내장 목록과 한국어기초사전 JSON에서 찾을 수 없는 한국어 명사를 조회합니다. |
 | [2019 개정 누리과정 해설서](https://i-nuri.go.kr/board/boardFile/download/26/374/26129.do#page=125) 및 [2022 개정 국어과 교육과정](https://curricula.eduverse.com/docs/jurisdiction/nat/kr/gyoyukgwajeong-2022/GUGEO.md) | 그림·소리·글자 연결, 낱말 읽기·쓰기, 짧은 문장 이해로 이어지는 학습 활동 설계 참고 자료입니다. |
+
+
+## MediaPipe 라이선스
+
+사용자 도장 사진 변환에는 MediaPipe Tasks Vision 0.10.21, Face Landmarker
+float16 버전 1, Hair Segmenter float32 버전 1을 사용합니다. SDK와 모델의
+출처 및 파일 식별자는 [MediaPipe 고지](licenses/MediaPipe-NOTICE.txt)에
+정리했습니다. [Apache License 2.0 영문 전문](licenses/Apache-2.0.txt)을 함께 배포합니다.
+
+선택한 사진은 브라우저의 격리 프레임에서 처리합니다. 프레임은 지정한
+SDK와 WASM, 모델 파일의 주소에만 네트워크 요청을 할 수 있습니다.
+도장을 적용하면 원본 사진 대신 정리된 선의 좌표를 브라우저에 보관합니다.

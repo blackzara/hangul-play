@@ -1548,7 +1548,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, body *::-webkit-scrollbar {
 <strong class="caption" id="shelfTitle">내 도장</strong><div id="shelf"></div>
 <div class="tools download"><button id="savePng">PNG 저장</button><button id="saveSvg">SVG 저장</button></div>
 </div></div><footer><small id="sealNote" role="status"></small><button class="main apply" id="sealApply">확인</button></footer></dialog>
-<script defer src="./resources/seal-face-detector.js"></script>
 <script>
 const sealTraceSize=96;
 const sealTraceBytes=sealTraceSize**2/8;
@@ -1566,66 +1565,6 @@ function validSealTrace(trace){
     /^[A-Za-z0-9+/]+$/.test(trace)&&/[^A]/.test(trace.slice(0,sealTraceLength));
 }
 
-// 이웃한 픽셀을 묶어 잔선과 서로 연결된 얼굴색·머리카락 후보를 구분한다.
-function sealComponents(mask,visit){
-  const size=sealTraceSize;
-  const remaining=mask.slice();
-  for(let start=0;start<remaining.length;start++){
-    if(!remaining[start])continue;
-    const pixels=[start];
-    remaining[start]=0;
-    for(let cursor=0;cursor<pixels.length;cursor++){
-      const i=pixels[cursor],x=i%size,y=Math.floor(i/size);
-      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-        const xx=x+dx,yy=y+dy;
-        if(xx<0||xx>=size||yy<0||yy>=size)continue;
-        const j=yy*size+xx;
-        if(!remaining[j])continue;
-        remaining[j]=0;
-        pixels.push(j);
-      }
-    }
-    visit(pixels);
-  }
-}
-
-function sealPixelBounds(pixels){
-  const size=sealTraceSize;
-  let left=size,right=0,top=size,bottom=0;
-  for(const i of pixels){
-    const x=i%size,y=Math.floor(i/size);
-    left=Math.min(left,x);right=Math.max(right,x);
-    top=Math.min(top,y);bottom=Math.max(bottom,y);
-  }
-  return {left,right,top,bottom};
-}
-
-// 얼굴색이 이어진 영역 중 가운데에 가까운 후보를 찾고, 못 찾으면 사진 중심에 맞춰 도안을 구성한다.
-function locateSealPortrait(rgba,frame){
-  const skin=new Uint8Array(sealTraceSize**2);
-  for(let i=0;i<skin.length;i++){
-    const p=i*4,r=rgba[p],g=rgba[p+1],b=rgba[p+2];
-    if(rgba[p+3]>210&&r>=50&&r-g>=6&&r-b>=10&&g-b>=-4&&r-g<=76)skin[i]=1;
-  }
-  let best=0,face=null;
-  sealComponents(skin,pixels=>{
-    if(pixels.length<90)return;
-    const {left,right,top,bottom}=sealPixelBounds(pixels);
-    const width=right-left+1,height=bottom-top+1;
-    const cx=left+width/2,cy=top+height/2,ratio=width/height;
-    if(width<13||height<13||width>frame.width*.94||height>frame.height*.95||
-      ratio<.47||ratio>1.48||Math.abs(cx-48)>27||cy>72||pixels.length<width*height*.44)return;
-    const score=pixels.length*(1-Math.abs(cx-48)/70-Math.abs(cy-46)/140);
-    if(score<=best)return;
-    best=score;
-    face={left,top,width,height,pixels};
-  });
-  if(face)return face;
-  const width=Math.min(frame.width*.6,frame.height*.69);
-  const height=Math.min(frame.height*.62,width*1.36);
-  return {left:frame.left+(frame.width-width)/2,top:frame.top+frame.height*.24,width,height,pixels:[]};
-}
-
 // 새 도안은 작은 좌표 격자의 윤곽과 특징선만 저장한다. 숫자만 허용해 저장 기록을 SVG에 안전하게 그린다.
 const sealLinePrefix='portrait-lines:';
 function sealPortraitLines(trace){
@@ -1634,216 +1573,9 @@ function sealPortraitLines(trace){
     const lines=JSON.parse(trace.slice(sealLinePrefix.length));
     return Array.isArray(lines)&&lines.length>=3&&lines.length<=14&&lines[0]?.[0]===0&&lines.some(line=>line?.[0]>=2)&&lines.every(line=>
       Array.isArray(line)&&line.length>=7&&line.length<=97&&line.length%2===1&&(line[0]!==4||line.length===7)&&
-      Number.isInteger(line[0])&&line[0]>=0&&line[0]<=4&&
+      Number.isInteger(line[0])&&line[0]>=0&&line[0]<=5&&
       line.slice(1).every(n=>Number.isInteger(n)&&n>=0&&n<=sealTraceSize))?lines:null;
   }catch{return null}
-}
-
-function sealQuantile(values,fraction){
-  values.sort((a,b)=>a-b);
-  return values[Math.floor((values.length-1)*fraction)]??0;
-}
-
-function sealSimplify(points,tolerance){
-  if(points.length<=3)return points;
-  function simplify(first,last){
-    const [x,y]=points[first],[endX,endY]=points[last];
-    const dx=endX-x,dy=endY-y;
-    const length=dx*dx+dy*dy||1;
-    let farthest=0,index=-1;
-    for(let i=first+1;i<last;i++){
-      const px=points[i][0]-x,py=points[i][1]-y;
-      const t=Math.max(0,Math.min(1,(px*dx+py*dy)/length));
-      const dist=(px-t*dx)**2+(py-t*dy)**2;
-      if(dist>farthest){farthest=dist;index=i}
-    }
-    if(index<0||farthest<=tolerance*tolerance)return [points[first],points[last]];
-    return simplify(first,index).slice(0,-1).concat(simplify(index,last));
-  }
-  let result=simplify(0,points.length-1);
-  if(result.length>48){
-    const stride=Math.ceil(result.length/48);
-    result=result.filter((_,i)=>i%stride===0);
-  }
-  return result;
-}
-
-// 픽셀마다 선을 그리는 대신 연결된 영역의 바깥 경계만 따라간다.
-function sealComponentOutline(pixels,mask,tolerance){
-  const size=sealTraceSize,grid=size+1,edges=new Map();
-  function add(from,to){
-    if(edges.has(from))edges.get(from).push(to);
-    else edges.set(from,[to]);
-  }
-  for(const i of pixels){
-    const x=i%size,y=(i-x)/size,corner=y*grid+x;
-    if(!y||!mask[i-size])add(corner,corner+1);
-    if(x===size-1||!mask[i+1])add(corner+1,corner+grid+1);
-    if(y===size-1||!mask[i+size])add(corner+grid+1,corner+grid);
-    if(!x||!mask[i-1])add(corner+grid,corner);
-  }
-  let outline=[],largest=0;
-  while(edges.size){
-    const start=edges.keys().next().value;
-    const points=[];
-    let cursor=start,area=0;
-    do{
-      const outgoing=edges.get(cursor);
-      if(!outgoing)break;
-      const next=outgoing.pop();
-      if(!outgoing.length)edges.delete(cursor);
-      const x=cursor%grid,y=(cursor-x)/grid;
-      const nx=next%grid,ny=(next-nx)/grid;
-      points.push([x,y]);
-      area+=x*ny-nx*y;
-      cursor=next;
-    }while(cursor!==start);
-    if(cursor===start&&area>largest){outline=points;largest=area}
-  }
-  return sealSimplify(outline,tolerance);
-}
-
-function sealPortraitProfile(rgba,face){
-  const size=sealTraceSize;
-  const {left,top,width,height}=face;
-  const darkness=new Float32Array(size*size);
-  const alpha=new Uint8Array(size*size);
-  const warmth=new Int16Array(size*size);
-  const skin=new Uint8Array(size*size);
-  for(let i=0;i<darkness.length;i++){
-    const p=i*4,r=rgba[p],g=rgba[p+1],b=rgba[p+2];
-    alpha[i]=rgba[p+3];
-    darkness[i]=.299*r+.587*g+.114*b;
-    warmth[i]=r-(g+b)/2;
-    if(alpha[i]>175&&r>42&&r-g>=4&&r-b>=7&&g-b>=-8&&r-g<88)skin[i]=1;
-  }
-  const limit=value=>Math.max(0,Math.min(size-1,Math.round(value)));
-  function area(x0,x1,y0,y1){
-    const positions=[];
-    for(let y=limit(top+y0*height);y<=limit(top+y1*height);y++){
-      for(let x=limit(left+x0*width);x<=limit(left+x1*width);x++){
-        const i=y*size+x;
-        if(alpha[i]>175)positions.push(i);
-      }
-    }
-    return positions;
-  }
-  const cheek=area(.22,.78,.47,.70);
-  const faceTone=sealQuantile(cheek.map(i=>darkness[i]),.62);
-  const faceWarmth=sealQuantile(cheek.map(i=>warmth[i]),.5);
-  const skinReliable=cheek.filter(i=>skin[i]).length>cheek.length*.45;
-  const outlines=[];
-  function keep(kind,points){
-    if(points.length>=3)outlines.push([kind,...points.flat()]);
-  }
-
-  // 얼굴 중간부터 턱까지는 피부 영역의 실제 폭을 사용하고, 선이 끊긴 줄은 주변 형태로 이어 준다.
-  const leftEdge=[],rightEdge=[];
-  for(let iy=0;iy<=12;iy++){
-    const v=.035+iy*.078;
-    const y=limit(top+v*height);
-    const radius=Math.sqrt(Math.max(0,1-((v-.43)/.59)**2))*.49;
-    let a=left+width*(.5-radius),b=left+width*(.5+radius);
-    if(skinReliable){
-      const row=area(-.06,1.06,v-.024,v+.024).filter(i=>skin[i]);
-      const xs=row.map(i=>i%size);
-      if(xs.length>=width*.48){
-        const weight=v>.83?.52:.78;
-        a+=(sealQuantile(xs.slice(),.08)-a)*weight;
-        b+=(sealQuantile(xs,.92)-b)*weight;
-      }
-    }
-    leftEdge.push([limit(a),y]);
-    rightEdge.push([limit(b),y]);
-  }
-  keep(0,[...leftEdge,[limit(left+width*.48),limit(top+height)],...rightEdge.reverse(),
-    [limit(left+width*.51),limit(top-height*.045)]]);
-
-  // 검은 영역의 위치와 연결 상태로 머리를 분리한다. 머리선에 붙은 영역만 남겨 배경과 옷을 줄인다.
-  const hairMask=new Uint8Array(size*size);
-  for(const i of area(-.31,1.31,-.52,.81)){
-    const x=(i%size-left)/width,y=(Math.floor(i/size)-top)/height;
-    const side=x<.06||x>.94;
-    const inHead=((x-.5)/.8)**2+((y-.20)/.76)**2<=1;
-    const dark=darkness[i]<faceTone-(skin[i]?37:22);
-    const distinct=skinReliable&&!skin[i]&&warmth[i]<faceWarmth-13&&darkness[i]<faceTone+23;
-    if(inHead&&(y<.22||side)&&(dark||distinct))hairMask[i]=1;
-  }
-  const hair=[];
-  sealComponents(hairMask,pixels=>{
-    if(pixels.length<width*height*.021)return;
-    const b=sealPixelBounds(pixels);
-    if(b.top>top+height*.18||b.bottom<top-height*.36)return;
-    if(!pixels.some(i=>i%size>=left&&i%size<=left+width))return;
-    hair.push(pixels);
-  });
-  hair.sort((a,b)=>b.length-a.length);
-  for(const pixels of hair.slice(0,2))keep(1,sealComponentOutline(pixels,hairMask,2.05));
-
-  // 명암이 뚜렷한 특징만 영역별로 추린다. 눈·눈썹, 코, 입에 다른 기준을 사용한다.
-  function features(x0,x1,y0,y1,kind,maximum){
-    const pixels=area(x0,x1,y0,y1).filter(i=>!hairMask[i]);
-    const tones=pixels.map(i=>darkness[i]);
-    const light=sealQuantile(tones,.73);
-    const dark=sealQuantile(tones,.18);
-    const threshold=light-Math.max(kind===2?9:12,(light-dark)*.48);
-    const mask=new Uint8Array(size*size);
-    for(const i of pixels){
-      if(darkness[i]<threshold||(y0>.65&&warmth[i]>faceWarmth+12&&darkness[i]<light-5))mask[i]=1;
-    }
-    const candidates=[];
-    sealComponents(mask,component=>{
-      if(component.length<4||component.length>pixels.length*.47)return;
-      const bounds=sealPixelBounds(component);
-      if(bounds.right-bounds.left<2||bounds.bottom-bounds.top>height*.22)return;
-      const strength=component.reduce((sum,i)=>sum+Math.max(0,light-darkness[i]),0);
-      candidates.push({component,strength});
-    });
-    candidates.sort((a,b)=>b.strength-a.strength);
-    for(const {component} of candidates.slice(0,maximum))keep(kind,sealComponentOutline(component,mask,.83));
-  }
-  function strongestPoint(pixels,anchorX,anchorY){
-    let best=-Infinity,point=null;
-    for(const i of pixels){
-      const x=i%size,y=Math.floor(i/size);
-      const above=darkness[Math.max(0,y-3)*size+x];
-      const below=darkness[Math.min(size-1,y+3)*size+x];
-      const contrast=Math.max(above,below)-darkness[i];
-      const score=contrast-Math.abs(x-anchorX)*1.6-Math.abs(y-anchorY)*2.4;
-      if(score>best){best=score;point={x,y,contrast}}
-    }
-    return point;
-  }
-  function drawEye(x0,x1,side){
-    const xCenter=left+(x0+x1)*width/2;
-    const point=strongestPoint(area(x0,x1,.255,.465),xCenter,top+height*.355);
-    if(!point||point.contrast<5)return;
-    const {x,y,contrast}=point;
-    const half=Math.max(3,Math.min(6,Math.round(width*(.09+contrast/1200))));
-    const rise=Math.max(2,Math.min(4,Math.round(contrast/19)));
-    const pupil=Math.max(1,Math.min(2,Math.round(contrast/29)));
-    keep(4,[[limit(x-half),limit(y+side)],[x,limit(y-rise)],[limit(x+half),limit(y-side)]]);
-    keep(3,[[x,limit(y-pupil)],[limit(x+pupil),y],[x,limit(y+pupil+1)],[limit(x-pupil),y]]);
-    features(x0-.01,x1+.01,.135,.27,3,1);
-  }
-  drawEye(.13,.44,-1);
-  drawEye(.56,.87,1);
-  features(.40,.60,.50,.68,2,1);
-  const mouth=strongestPoint(area(.35,.65,.65,.88),left+width*.5,top+height*.76);
-  if(mouth&&mouth.contrast>=6){
-    const mouthBefore=outlines.length;
-    features(.25,.75,.68,.89,2,1);
-    if(outlines.length===mouthBefore)drawMouthLine(mouth);
-  }
-  function drawMouthLine({x,y,contrast}){
-    const half=Math.round(width*Math.min(.20,.11+contrast/680));
-    const start=strongestPoint(area(.18,.41,.65,.89).filter(i=>Math.abs(Math.floor(i/size)-y)<=4),x-half,y);
-    const end=strongestPoint(area(.59,.82,.65,.89).filter(i=>Math.abs(Math.floor(i/size)-y)<=4),x+half,y);
-    keep(4,[[start?.x??limit(x-half),start?.y??y],[x,y],[end?.x??limit(x+half),end?.y??y]]);
-  }
-
-  const trace=sealLinePrefix+JSON.stringify(outlines);
-  return sealPortraitLines(trace)?trace:'';
 }
 
 function drawSealPortraitLines(lines,ink){
@@ -1853,92 +1585,58 @@ function drawSealPortraitLines(lines,ink){
     const middle=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2].join(' ');
     let path='M'+middle(points.at(-1),points[0]);
     if(kind===4)path='M'+points[0].join(' ')+'Q'+points[1].join(' ')+' '+points[2].join(' ');
-    else points.forEach((point,i)=>{path+='Q'+point.join(' ')+' '+middle(point,points[(i+1)%points.length])});
+    else if(kind===5){
+      path='M'+points[0].join(' ');
+      for(let i=1;i<points.length-1;i++)path+='Q'+points[i].join(' ')+' '+middle(points[i],points[i+1]);
+      path+='L'+points.at(-1).join(' ');
+    }else points.forEach((point,i)=>{path+='Q'+point.join(' ')+' '+middle(point,points[(i+1)%points.length])});
     const filled=kind===1||kind===3;
-    return '<path d="'+path+(kind===4?'':'Z')+'" fill="'+(filled?ink:'none')+'" stroke="'+(filled?'none':ink)+
+    return '<path d="'+path+(kind>=4?'':'Z')+'" fill="'+(filled?ink:'none')+'" stroke="'+(filled?'none':ink)+
       '" stroke-width="'+(kind===0?2.35:1.65)+'"/>';
   }).join('');
   return '<g transform="translate(91 107) scale(2.28)">'+paper+'</g>';
 }
 
-let sealFaceCascade;
-async function detectSealFace(image){
-  const detector=window.pico;
-  if(!detector)return null;
-  // 검출 모델을 처음 한 번만 읽는다. 이미지 픽셀은 브라우저 밖으로 보내지 않는다.
-  sealFaceCascade||=fetch('./resources/seal-facefinder.bin',{signal:AbortSignal.timeout(5000)})
-    .then(response=>{
-      if(!response.ok)throw new Error('얼굴 검출 모델을 읽지 못했어요.');
-      return response.arrayBuffer();
-    })
-    .then(bytes=>detector.unpack_cascade(new Int8Array(bytes)))
-    .catch(()=>{sealFaceCascade=null;return null});
-  const classify=await sealFaceCascade;
-  if(!classify)return null;
-  const scale=160/Math.max(image.naturalWidth,image.naturalHeight);
-  const canvas=document.createElement('canvas');
-  const cols=canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
-  const rows=canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-  const context=canvas.getContext('2d',{willReadFrequently:true});
-  context.fillStyle='#fff';
-  context.fillRect(0,0,cols,rows);
-  context.imageSmoothingQuality='high';
-  context.drawImage(image,0,0,cols,rows);
-  const rgba=context.getImageData(0,0,cols,rows).data;
-  const pixels=new Uint8Array(rows*cols);
-  for(let i=0;i<pixels.length;i++){
-    const index=4*i;
-    pixels[i]=.299*rgba[index]+.587*rgba[index+1]+.114*rgba[index+2];
+// 기기 안에서만 사진 바이트를 전달하고, 변환 프레임은 지정된 모델 파일만 요청할 수 있다.
+let sealProcessor;
+function portraitProcessor(){
+  if(!sealProcessor){
+    sealProcessor=new Promise((resolve,reject)=>{
+      const frame=document.createElement('iframe');
+      frame.hidden=true;
+      frame.setAttribute('sandbox','allow-scripts');
+      frame.title='도장 사진 처리';
+      const timeout=setTimeout(()=>{
+        frame.remove();
+        sealProcessor=null;
+        reject(new Error('portrait frame timeout'));
+      },8000);
+      frame.onload=()=>{clearTimeout(timeout);resolve(frame.contentWindow)};
+      frame.src='./resources/portrait/processor.html';
+      document.body.appendChild(frame);
+    });
   }
-  const candidates=detector.run_cascade({pixels,nrows:rows,ncols:cols,ldim:cols},classify,
-    {shiftfactor:.095,minsize:18,maxsize:Math.min(rows,cols),scalefactor:1.12});
-  const found=detector.cluster_detections(candidates,.22)
-    .filter(face=>face[3]>=5)
-    .sort((a,b)=>b[3]-a[3])[0];
-  if(!found)return null;
-  const [y,x,span]=found;
-  return {left:(x-.42*span)/scale,top:(y-.48*span)/scale,width:.84*span/scale,height:1.01*span/scale};
+  return sealProcessor;
 }
 
-/* 원본에서 얼굴을 잘라 한 번 더 샘플링한다. 저장소에는 정리된 선만 남겨 원본 사진은 보관하지 않는다. */
 async function traceSealImage(file){
-  const url=URL.createObjectURL(file);
-  const image=new Image();
-  image.src=url;
-  try{
-    await image.decode();
-    const size=sealTraceSize;
-    const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=size;
-    const context=canvas.getContext('2d',{willReadFrequently:true});
-    const scale=(size-6)/Math.max(image.naturalWidth,image.naturalHeight);
-    const width=Math.max(1,Math.round(image.naturalWidth*scale));
-    const height=Math.max(1,Math.round(image.naturalHeight*scale));
-    const left=Math.floor((size-width)/2),top=Math.floor((size-height)/2);
-    context.imageSmoothingQuality='high';
-    context.drawImage(image,left,top,width,height);
-    const rgba=context.getImageData(0,0,size,size).data;
-    let low=255,high=0,visible=false;
-    for(let y=top;y<top+height;y++)for(let x=left;x<left+width;x++){
-      const p=(y*size+x)*4,a=rgba[p+3]/255;
-      const contrast=255*(1-a)+a*(.299*rgba[p]+.587*rgba[p+1]+.114*rgba[p+2]);
-      low=Math.min(low,contrast);high=Math.max(high,contrast);
-      visible||=a>.12;
-    }
-    if(!visible||high-low<12)return '';
-    let face=await detectSealFace(image);
-    if(!face){
-      const guess=locateSealPortrait(rgba,{left,top,width,height});
-      face={left:(guess.left-left)/scale,top:(guess.top-top)/scale,width:guess.width/scale,height:guess.height/scale};
-    }
-    const zoom=Math.min(56/face.width,57/face.height);
-    const crop={left:48-face.width*zoom/2,top:54-face.height*zoom/2,width:face.width*zoom,height:face.height*zoom};
-    context.clearRect(0,0,size,size);
-    context.drawImage(image,crop.left-face.left*zoom,crop.top-face.top*zoom,image.naturalWidth*zoom,image.naturalHeight*zoom);
-    return sealPortraitProfile(context.getImageData(0,0,size,size).data,crop);
-  }finally{
-    URL.revokeObjectURL(url);
-  }
+  const processor=await portraitProcessor();
+  const bytes=await file.arrayBuffer();
+  return new Promise((resolve,reject)=>{
+    const {port1,port2}=new MessageChannel();
+    const timeout=setTimeout(()=>{
+      port1.close();
+      reject(new Error('portrait conversion timeout'));
+    },60000);
+    port1.onmessage=event=>{
+      clearTimeout(timeout);
+      port1.close();
+      if(event.data?.error){reject(new Error('portrait conversion failed'));return}
+      const trace=event.data?.trace;
+      resolve(sealPortraitLines(trace)?trace:'');
+    };
+    processor.postMessage({type:'seal-portrait',bytes,mime:file.type},'*',[port2,bytes]);
+  });
 }
 
 function renderSealPortrait(values,ink){
@@ -2289,7 +1987,7 @@ function setupDesigner(save){
       pendingUpload=0;
       if(!traced){
         refresh();
-        note.textContent='얼굴의 특징을 찾기 어려워요. 대비가 뚜렷한 얼굴 사진을 선택해 주세요.';
+        note.textContent='얼굴을 찾기 어려워요. 얼굴 전체가 잘 보이는 사진을 선택해 주세요.';
         return;
       }
       trace=traced;kind='trace';variant=0;
@@ -2298,7 +1996,7 @@ function setupDesigner(save){
       if(version===uploadVersion&&dialog.open){
         pendingUpload=0;
         refresh();
-        note.textContent='이미지를 열 수 없어요. 다른 이미지를 선택해 주세요.';
+        note.textContent='사진을 변환하지 못했어요. 연결을 확인하고 이미지를 다시 선택해 주세요.';
       }
     }
   };
