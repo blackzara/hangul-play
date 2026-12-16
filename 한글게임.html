@@ -11,9 +11,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>🌈한글놀이</title>
-<link rel="manifest" href="./hangul-play.webmanifest">
+<link rel="manifest" href="./app/hangul-play.webmanifest">
 <meta name="theme-color" content="#7fd8ff">
-<link rel="apple-touch-icon" href="./hangul-play-192.png">
+<link rel="apple-touch-icon" href="./app/hangul-play-192.png">
 
 <style>
 *{
@@ -986,7 +986,7 @@ body{
       <input id="wordChainAnswer" type="text" lang="ko-KR" inputmode="text" enterkeyhint="send" autocomplete="off" spellcheck="false" maxlength="20" placeholder="낱말 입력" onfocus="this.select()" required>
       <button id="wordChainMic" type="button" onclick="toggleChainMic()">🎤 말하기</button>
     </form>
-    <small class="chainSourceCredit">사전 출처 · 한국어 위키낱말사전</small>
+    <small class="chainSourceCredit">사전 출처 · 국립국어원 한국어기초사전 · 한국어 위키낱말사전</small>
   </footer>
   <div id="chainVictoryStamp" aria-hidden="true" hidden>
     <span id="chainVictoryPhrase"></span>
@@ -3755,6 +3755,49 @@ const chainNouns=[
  * 이번 판 중복은 양쪽에 적용된다. 최근 최대 다섯 판의 낱말은 기기에 기록하고, 판을 새로 시작할 때 컴퓨터의 출제 후보에서 제외한다.
  */
 const chainDictionary=new Map(chainNouns.map(([word,meaning,age])=>[word,{meaning,age}]));
+const basicNounShards=new Map();
+
+// 첫 음절의 초성 두 개씩 묶은 파일을 사용한다. 같은 파일은 판이 바뀌어도 다시 받지 않는다.
+function loadBasicChainNouns(first){
+  if(!/^[가-힣]$/.test(first))return Promise.resolve(null);
+  const shard=Math.floor((first.charCodeAt(0)-0xAC00)/1176);
+  if(!basicNounShards.has(shard)){
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),4000);
+    const pending=fetch('./resources/dictionary/krdict-nouns-'+shard+'.json',{signal:controller.signal})
+      .then(response=>{
+        if(!response.ok)throw Error('noun dictionary unavailable');
+        return response.json();
+      })
+      .then(rows=>{
+        const entries=new Map(),byFirst=new Map();
+        for(const [word,meaning,age] of rows){
+          entries.set(word,{meaning,age});
+          const first=word[0];
+          if(!byFirst.has(first))byFirst.set(first,[]);
+          byFirst.get(first).push(word);
+        }
+        return {entries,byFirst};
+      })
+      .catch(()=>{basicNounShards.delete(shard);return null})
+      .finally(()=>clearTimeout(timeout));
+    basicNounShards.set(shard,pending);
+  }
+  return basicNounShards.get(shard);
+}
+
+function chooseBasicChainReply(dict,first,level){
+  const eligible=(dict?.byFirst.get(first)||[]).filter(word=>!chainUsed.has(word)&&!chainRecentWords.has(word));
+  const ranked=eligible.map(word=>({
+    word,
+    continues:Number(hasUnusedChainNoun(word.slice(-1)))+Number((dict.byFirst.get(word.slice(-1))||[])
+      .some(next=>next!==word&&!chainUsed.has(next))),
+    difficulty:Math.abs(dict.entries.get(word).age-level)
+  })).sort((a,b)=>b.continues-a.continues||a.difficulty-b.difficulty||a.word.length-b.word.length);
+  const candidates=ranked.slice(0,20).map(({word})=>word);
+  for(const word of candidates)if(!chainDictionary.has(word))chainDictionary.set(word,dict.entries.get(word));
+  return candidates.length?chooseContinuableChainWord(candidates,level):null;
+}
 const chainRoundSeconds={5:60,6:45,7:30,8:15};
 const chainHistoryKey='ganada.wordChain.recentRounds.v1';
 const chainHistoryLimit=5;
@@ -3801,7 +3844,7 @@ function hasKoreanNounSection(sections){
   return false;
 }
 /*
- * 내장 사전에 없는 사용자 낱말은 한국어 위키낱말사전 API로 확인한다.
+ * 내장 목록과 한국어기초사전 데이터에 없는 사용자 낱말은 한국어 위키낱말사전 API로 확인한다.
  * 한국어 구역의 명사 항목만 허용하고, 뜻풀이는 외부 문서를 그대로 삽입하지 않고 텍스트를 추출해 표시한다.
  * 낱말 조회는 AbortController와 제한 시간을 사용하며, 항목 없음과 통신 실패는 서로 다른 결과로 처리한다.
  */
@@ -4060,6 +4103,7 @@ function renderChainClock(){
 function setChainPrompt(word){
   stopChainTimer();
   chainRequired=word.slice(-1);
+  void loadBasicChainNouns(chainRequired);
   byId('wordChainPrompt').textContent='‘'+chainRequired+'’로 시작하는 명사';
   const seconds=chainRoundSeconds[byId('wordChainLevel').value];
   chainDeadline=Date.now()+seconds*1000;
@@ -4235,7 +4279,9 @@ async function submitWordChain(event,spokenWord){
     feedback.textContent='사전에서 명사인지 확인 중이에요.';
     let entry=null;
     try{
-      entry=await lookupChainNounEntry(word,lookup);
+      const basic=await loadBasicChainNouns(word[0]);
+      if(chainLookup!==lookup)return;
+      entry=basic?.entries.get(word)??await lookupChainNounEntry(word,lookup);
     }catch{
       // 통신 오류는 명사 여부와 구분한다.
     }
@@ -4280,6 +4326,11 @@ async function submitWordChain(event,spokenWord){
     candidate.startsWith(first)&&(entry.meaning||entry.online)).map(([candidate])=>candidate);
   let reply=chooseContinuableChainWord(replies,level);
   let entries=null;
+  if(!reply){
+    const basic=await loadBasicChainNouns(first);
+    if(chainLookup!==lookup)return;
+    reply=chooseBasicChainReply(basic,first,level);
+  }
   if(!reply){
     const timeout=setTimeout(()=>lookup.abort(),6500);
     try{
@@ -5826,4 +5877,5 @@ if(!childName||playerAge===null){
 -->
 </body>
 </html>
+
 
