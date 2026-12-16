@@ -870,7 +870,7 @@ body{
       <button id="pairGameButton" class="menuBtn pairGameBtn" type="button" onclick="openPairGame()">🔗 낱말 연결 놀이</button>
     </div>
     <div class="homeMenuRow" data-menu-key="tiles">
-      <button class="menuBtn tileWordBtn" type="button" onclick="openWordPlaySetup('tiles')">🧩 낱말 퍼즐 놀이</button>
+      <button class="menuBtn tileWordBtn" type="button" onclick="openMode('word','tiles')">🧩 낱말 퍼즐 놀이</button>
     </div>
     <div class="homeMenuRow" data-menu-key="voice">
       <button class="menuBtn voiceWordBtn" type="button" onclick="openWordPlaySetup('voice')">🎧 듣고 말하기 놀이</button>
@@ -956,10 +956,6 @@ body{
   <div id="pairStampEffect" class="stampEffect" aria-hidden="true" hidden><div class="stampDust"></div><div class="stampInk"></div></div>
 </section>
 <dialog id="pairSetup" aria-label="낱말 연결 놀이 단계 선택" onclick="dismissPairSetupFromBackdrop(event)">
-  <label class="startDifficulty">난이도
-    <select id="pairDifficulty"><option value="5">쉬움</option><option value="6">중간</option>
-        <option value="7">어려움</option><option value="8">매우 어려움</option></select>
-  </label>
   <div class="pairStageChoices">
     <button type="button" onclick="beginPairGame(1)">1단계</button>
     <button type="button" onclick="beginPairGame(2)">2단계</button>
@@ -4367,12 +4363,11 @@ async function submitWordChain(event,spokenWord){
 }
 
 /*
- * 낱말 연결은 기본 난이도를 불러오고 시작창에서 회차 난이도와 1·2단계를 선택한다.
+ * 낱말 연결은 시작창에서 1·2단계를 선택하고 설정의 기본 난이도에 맞는 낱말을 출제한다.
  * 1단계는 그림과 전체 낱말, 2단계는 그림에서 첫 글자, 첫 글자에서 나머지 글자 순서로 연결한다. 회차는 낱말 다섯 개다.
  * 2단계 출제에서는 첫 글자 또는 나머지 부분이 같은 후보를 건너뛰어 카드 정답이 겹치지 않게 한다.
  */
 let pairStage=1;
-let pairDifficulty=defaultSettings.age;
 let pairRound=[];
 let pairFirstMatches=new Set();
 let pairMatches=new Set();
@@ -4390,7 +4385,7 @@ function shuffledPairItems(items){
   return result;
 }
 function pairRoundWords(stage){
-  const pool=shuffledPairItems(agePools[pairDifficulty]);
+  const pool=shuffledPairItems(agePools[childAge]);
   if(stage===1)return pool.slice(0,5);
 
   // 같은 첫 글자나 뒷부분이 두 장 나와 정답을 구분하지 못하는 상황을 막는다.
@@ -4628,7 +4623,6 @@ function startPairRound(){
   renderPairLines();
 }
 function openPairGame(){
-  byId('pairDifficulty').value=String(childAge);
   byId('pairSetup').showModal();
 }
 function dismissPairSetupFromBackdrop(event){
@@ -4641,7 +4635,6 @@ function beginPairGame(stage){
   const setup=byId('pairSetup');
   if(!setup.open)return;
   pairStage=stage;
-  pairDifficulty=Number(byId('pairDifficulty').value);
   setup.close();
   switchScreen(byId('pairGame'));
   startPairRound();
@@ -4738,7 +4731,8 @@ function beginWordPlay(event){
 }
 /*
  * 낱말 게임의 공통 진입 함수. 쓰기·말하기·퍼즐 종류에 따라 사용 가능한 입력을 바꾸고 선택한 난이도의 미완료 회차를 복원한다.
- * 예전 회차가 완료됐거나 유효한 묶음이 없으면 새로 출제한다. 시작창에서 정한 난이도는 이번 회차에 적용하며 기본 설정과 별개다.
+ * 듣고 쓰기·듣고 말하기는 시작창에서 정한 난이도로 시작하고, 낱말 퍼즐은 설정의 기본 난이도로 바로 시작한다.
+ * 예전 회차가 완료됐거나 유효한 묶음이 없으면 새로 출제한다.
  */
 function openMode(mode,style='write',difficulty=childAge) {
   if (mode !== 'word') return;
