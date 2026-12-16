@@ -4800,9 +4800,9 @@ function renderCharInputs(autoFocusFirst = false) {
   clearTimersAndTracking();
   charInputsRow.innerHTML = '';
 
-  const isPuzzle = currentMode==='word' && wordPlayStyle==='tiles';
-  const hideHint = isPuzzle && roundAge===8;
-  const showInitial = currentMode==='word' && roundAge>=7 && !hideHint;
+  // 공통 낱말 입력칸은 어려움에서 초성만, 매우 어려움에서 빈칸을 표시한다.
+  const showInitial = currentMode==='word' && roundAge===7;
+  const hideHint = currentMode==='word' && roundAge===8;
   currentChars.forEach((ch, idx) => {
     const inp = document.createElement('input');
     inp.type = 'text';
