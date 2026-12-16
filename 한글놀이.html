@@ -311,7 +311,8 @@ body{
 #pairGameTitle{margin:0;text-align:center;font-size:clamp(17px,4.8vw,24px)}
 #pairProgress,#pairStatus{margin:4px 0;text-align:center}
 #pairProgress{font-weight:bold}
-#pairStatus{min-height:1.3em;font-size:clamp(14px,3.8vw,17px)}
+#pairStatus{font-size:clamp(14px,3.8vw,17px)}
+#pairStatus:empty{margin:0}
 #pairBoard{
   position:relative;
   display:grid;
@@ -4567,7 +4568,7 @@ function startPairRound(){
   byId('pairPictures').replaceChildren(...pairRound.map(item=>item.picture));
   byId('pairFirsts').replaceChildren(...(split?shuffledPairColumn(pairRound).map(item=>item.first):[]));
   byId('pairNames').replaceChildren(...shuffledPairColumn(pairRound).map(item=>item.name));
-  byId('pairStatus').textContent=split?'그림 → 첫 글자 → 나머지 글자를 연결하세요.':'그림과 맞는 낱말을 연결하세요.';
+  byId('pairStatus').textContent='';
   updatePairProgress();
   renderPairLines();
 }
