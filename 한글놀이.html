@@ -2247,7 +2247,7 @@ if (window.visualViewport) {
 let currentMode = null;
 /*
  * 공통 문제 화면의 입력 방식. write는 기기의 한글 입력창, voice는 마이크 전용, tiles는 글자 카드 전용이다.
- * 풀고 있던 문제와 진도는 입력 방식별로 분리하지 않고 난이도별로 공유한다.
+ * 쓰기와 말하기는 난이도별 진도를 공유하고, 출제 기준이 다른 퍼즐은 독립된 회차를 유지한다.
  */
 let wordPlayStyle='write';
 const wordPlayTitles={write:'듣고 쓰기 놀이',voice:'듣고 말하기 놀이',tiles:'낱말 퍼즐 놀이'};
@@ -2270,9 +2270,9 @@ let wordQuizAnswered = [];
  */
 const ageProfiles = {
   5: {guide:'받침 없는 두세 글자 낱말', rate:0.85},
-  6: {guide:'쉬운 홑받침이 들어간 두세 글자 낱말', rate:0.89},
-  7: {guide:'여러 받침과 짧은 문장 속 낱말', rate:0.93},
-  8: {guide:'낱말의 소리와 표기, 문장 속 낱말', rate:0.97}
+  6: {guide:'쉬운 홑받침이 들어간 낱말', rate:0.89, sentenceLength:[2,3]},
+  7: {guide:'어려운 받침과 된소리가 들어간 낱말', rate:0.93, sentenceLength:[3,5]},
+  8: {guide:'모든 그림 낱말', rate:0.97, sentenceLength:[5,Infinity]}
 };
 const sentenceClues = new Map([
   ['연필','가방에 □이 있어요.'], ['공책','□에 이름을 써요.'],
@@ -2434,17 +2434,46 @@ const categorySentenceFrames = {
   ]
 };
 
+// 개별·범주 예문이 길이 조건에 맞지 않을 때 같은 길이 범위에서 쓸 문장이다.
+const levelSentenceFrames = {
+  6:[
+    '{목} 찾아요.', '{목} 그려요.', '{목} 보아요.', '{목} 살펴요.', '{목} 골라요.',
+    '함께 {목} 찾아요.', '천천히 {목} 말해요.', '크게 {목} 그려요.',
+    '그림에서 {목} 찾아요.', '다시 {목} 보아요.'
+  ],
+  7:[
+    '친구와 {목} 찾아요.', '그림책에서 {목} 찾아요.', '칠판에 {목} 그려요.',
+    '□의 모양을 살펴봐요.', '□에 대해 이야기해요.', '오늘 {목} 새로 배웠어요.',
+    '□의 이름을 공책에 써요.', '□의 모습을 친구에게 설명해요.',
+    '책을 펼쳐 {목} 찾아요.', '눈을 감고 {목} 떠올려요.'
+  ],
+  8:[
+    '그림책을 펼쳐 친구와 함께 {목} 찾아요.',
+    '□의 모습을 떠올리며 빈 종이에 그림을 그려요.',
+    '오늘 새로 배운 □의 이름을 공책에 적어요.',
+    '□의 모양과 색을 살펴보고 친구에게 자세히 설명해요.',
+    '선생님이 보여 주신 그림에서 {목} 가장 먼저 찾았어요.',
+    '□에 대해 궁금한 점을 떠올려 친구에게 물어봐요.',
+    '우리 반 친구들과 □의 특징을 하나씩 이야기해요.',
+    '여러 그림을 살펴보면서 □가 나오는 장면을 찾아요.',
+    '□의 이름을 또박또박 말한 다음 그림을 가리켜요.',
+    '집에 돌아가서 가족에게 오늘 배운 {목} 소개할 거예요.'
+  ]
+};
+
 /*
  * 낱말별 예문 뱅크. 전용 예문, 범주 예문, 공통 예문 순으로 서로 다른 문장 10개를 구성한다.
  * {목}, {주}는 낱말의 받침 유무에 맞춰 목적격·주격 조사를 고르는 표시다. 화면에는 정답 위치를 빈칸으로 두고, 듣기와 문장 음성 비교에서는 낱말을 채운다.
+ * 띄어쓰기로 나눈 어절 수를 정답을 넣은 문장 기준으로 세고, 난이도 범위 안의 예문만 사용한다.
  * 예문 번호는 문제를 만들 때 뽑아 회차에 저장하므로 재접속이나 입력 방식 전환 시 같은 문장을 보여준다.
  */
-function sentenceExamples(word){
+function sentenceExamples(word,age=roundAge){
+  const [minWords,maxWords]=ageProfiles[age].sentenceLength;
   const last=word.trim().slice(-1);
   const hasFinal=finalConsonant(last)!==0;
   const category=directory.get(word)?.category;
   const frames=categorySentenceFrames[category] || commonSentenceFrames;
-  const examples=[sentenceClues.get(word),...(extraSentenceClues.get(word)||[]),...frames,...commonSentenceFrames];
+  const examples=[sentenceClues.get(word),...(extraSentenceClues.get(word)||[]),...frames,...commonSentenceFrames,...levelSentenceFrames[age]];
   const unique=new Set();
   for(let example of examples){
     if(!example)continue;
@@ -2453,7 +2482,8 @@ function sentenceExamples(word){
       if(match==='□는'||match==='□은')return '□'+(hasFinal?'은':'는');
       return '□'+(hasFinal?'이':'가');
     });
-    unique.add(example);
+    const wordCount=example.replace('□',word).trim().split(/\s+/).length;
+    if(wordCount>=minWords&&wordCount<=maxWords)unique.add(example);
   }
   return [...unique].slice(0,examplesPerWord);
 }
@@ -2464,11 +2494,11 @@ function speakingSentenceTemplate(word){
   return chosen.replace('□','□'.repeat(word.replace(/\s/g,'').length));
 }
 /*
- * 듣고 쓰기와 듣고 말하기의 어려움·매우 어려움 회차는 문장 문맥을 사용한다.
+ * 듣고 쓰기와 듣고 말하기는 중간부터 문장을 사용하며 쉬움에서는 낱말만 읽고 확인한다.
  * 듣기는 전체 문장을 읽고, 말하기는 빈칸을 채운 문장을 확인한다. 쓰기와 낱말 퍼즐은 낱말을 채점한다.
  */
 function usesSentenceSpeaking(){
-  return currentMode==='word' && wordPlayStyle!=='tiles' && roundAge>=7;
+  return currentMode==='word' && wordPlayStyle!=='tiles' && roundAge>=6;
 }
 function expectedSpeakingSentence(word){
   return speakingSentenceTemplate(word).replace(/□+/,word);
@@ -2483,15 +2513,16 @@ const compoundFinals=new Set([3,5,6,9,10,11,12,13,14,15,18]);
 const finalConsonant = char => (char.charCodeAt(0)-0xAC00)%28;
 /*
  * 모든 난이도에서 한글 낱말은 두 음절 이상이다. 쉬움은 받침 없는 2~3음절, 중간은 지정된 쉬운 받침까지 2~3음절이다.
- * 어려움은 겹받침을 제외한 2~4음절이며, 매우 어려움은 길이 상한과 받침 제한 없이 사전에 포함된 두 음절 이상의 낱말을 허용한다.
+ * 듣고 말하기·쓰기는 어려움에서 겹받침도 포함한다. 퍼즐과 연결의 어려움 범위는 기존의 2~4음절과 겹받침 제외 규칙을 적용한다.
+ * 매우 어려움은 받침과 길이 상한 없이 사전에 포함된 두 음절 이상의 낱말을 허용한다.
  */
-function fitsAge(word, age){
+function fitsAge(word, age, kind='puzzle'){
   const letters=[...word.replace(/\s/g,'')];
   if(letters.length<2)return false;
   const finals=letters.map(finalConsonant);
   if(age===5)return letters.length<=3 && finals.every(n=>n===0);
   if(age===6)return letters.length<=3 && finals.every(n=>simpleFinals.has(n));
-  if(age===7)return letters.length<=4 && finals.every(n=>!compoundFinals.has(n));
+  if(age===7)return letters.length<=4 && (kind==='listening'||finals.every(n=>!compoundFinals.has(n)));
   return true;
 }
 const isAge = age => Number.isInteger(age) && Object.hasOwn(ageProfiles,age);
@@ -2499,7 +2530,8 @@ const defaultSettings = {age:5,quizLimit:10,boardKind:'calendar',boardSize:14};
 // The values 5–8 remain the saved difficulty codes for older game records.
 let childAge=defaultSettings.age;
 let roundAge=defaultSettings.age;
-let wordRoundsByDifficulty={};
+let roundKind='listening';
+let wordRoundsByKind={listening:{},puzzle:{}};
 
 let route=[],partial=[],sentenceChoices=[];
 function chooseSentenceExamples(count){
@@ -2523,10 +2555,10 @@ function validQuiz(q){
 function wordState(){
   return wordQuizSet.length?{words:wordQuizSet.map(w=>w.word),index:wordQuizIndex,answered:wordQuizAnswered,route,partial,age:roundAge,sentenceChoices}:null;
 }
-function restoreWords(q){
-  roundAge=isAge(q?.age)?q.age:childAge;
-  // 기존 백업의 도장 기록은 복원하고, 난이도에 맞지 않는 회차는 새로 출제한다.
-  if(q && !q.words.every(word=>fitsAge(word,roundAge)))q=null;
+function restoreWords(q,difficulty=childAge){
+  roundAge=isAge(q?.age)?q.age:difficulty;
+  // 도장 기록은 유지하고, 해당 놀이의 난이도에 맞지 않는 회차만 새로 출제한다.
+  if(q && !q.words.every(word=>fitsAge(word,roundAge,roundKind)))q=null;
   wordQuizSet=q?q.words.map(w=>directory.get(w)):[];
   wordQuizIndex=q?.index||0;wordQuizAnswered=q?.answered||[];
   wordQuizScore=wordQuizAnswered.filter(Boolean).length;
@@ -2572,11 +2604,15 @@ function bookOK(b,m,x){
  * 자동 저장과 수동 가져오기가 공유하는 기록 검사다. 회차, 도장 목록, 날짜별 개수, 월별 과일판의 구조와 개수 일치를 확인한다.
  * 예전 형식은 useState가 현재 내부 구조로 변환한다. 복원한 문제 묶음이 현재 난이도 규칙을 통과하지 못하면 그 묶음을 비워 다음 진입 때 새로 출제한다.
  */
+function validWordRounds(rounds){
+  return rounds===undefined || (rounds && typeof rounds==='object'&&!Array.isArray(rounds)&&
+    Object.entries(rounds).every(([level,round])=>isAge(Number(level))&&round?.age===Number(level)&&validQuiz(round)));
+}
 function validState(x){
   const size=x?.roundSize===20?20:10;
   return x && validQuiz(x.wordQuiz) &&
-    (x.wordRounds===undefined || (x.wordRounds && typeof x.wordRounds==='object'&&!Array.isArray(x.wordRounds)&&
-      Object.entries(x.wordRounds).every(([level,round])=>isAge(Number(level))&&round?.age===Number(level)&&validQuiz(round)))) &&
+    validWordRounds(x.wordRounds) && validWordRounds(x.puzzleRounds) &&
+    (x.wordQuizKind===undefined || ['listening','puzzle'].includes(x.wordQuizKind)) &&
     (x.seals===undefined || (Array.isArray(x.seals)&&x.seals.every(sealStore.valid))) &&
     (x.calendarMarks===undefined || (x.calendarMarks && typeof x.calendarMarks==='object' && !Array.isArray(x.calendarMarks) &&
       Object.entries(x.calendarMarks).every(([date,marks])=>Array.isArray(marks)&&marks.every(sealStore.valid)&&Array.isArray(x.historyDays?.[date])&&marks.length===x.historyDays[date].reduce((a,b)=>a+b,0)))) &&
@@ -2588,7 +2624,14 @@ function validState(x){
 }
 function useState(x){
   childAge=isAge(x.childAge)?x.childAge:defaultSettings.age;
-  wordRoundsByDifficulty={...x.wordRounds};
+  roundKind=x.wordQuizKind||'listening';
+  const legacyRounds={...x.wordRounds};
+  if(x.wordQuizKind===undefined && x.wordQuiz){
+    const age=isAge(x.wordQuiz.age)?x.wordQuiz.age:childAge;
+    legacyRounds[age]={...x.wordQuiz,age};
+  }
+  // 입력 방식이 하나의 회차를 공유하던 기록은 새 분류에서도 각각 이어갈 수 있도록 복사한다.
+  wordRoundsByKind={listening:{...x.wordRounds},puzzle:x.puzzleRounds?{...x.puzzleRounds}:structuredClone(legacyRounds)};
   restoreWords(x.wordQuiz);
   calendarMarks=x.calendarMarks||{};monthBoards=x.monthBoards||{};books=x.books;order=x.order;historyDays=x.historyDays||{};
   // 이전 10글자 단위의 진도를 두 묶음씩 합쳐 기존 도장과 섞기 순서를 유지한다.
@@ -2613,10 +2656,12 @@ function completedPairs(b){
  */
 function snapshot(){
   const wordQuiz=wordState();
-  const wordRounds={...wordRoundsByDifficulty};
-  if(wordQuiz)wordRounds[roundAge]=wordQuiz;
-  else delete wordRounds[roundAge];
-  return JSON.stringify({format:67,quizLimit,childAge,order,books,wordQuiz,wordRounds,historyDays,monthBoards,calendarMarks});
+  const wordRounds={...wordRoundsByKind.listening};
+  const puzzleRounds={...wordRoundsByKind.puzzle};
+  const activeRounds=roundKind==='puzzle'?puzzleRounds:wordRounds;
+  if(wordQuiz)activeRounds[roundAge]=wordQuiz;
+  else delete activeRounds[roundAge];
+  return JSON.stringify({format:67,quizLimit,childAge,order,books,wordQuiz,wordQuizKind:roundKind,wordRounds,puzzleRounds,historyDays,monthBoards,calendarMarks});
 }
 function storageNotice(ok){
   storageOK=ok;
@@ -3303,7 +3348,8 @@ function resetSettings(){
   boardSize=defaultSettings.boardSize;
   preferredFruit=null;
   boardPage=-1;
-  wordRoundsByDifficulty={};
+  roundKind='listening';
+  wordRoundsByKind={listening:{},puzzle:{}};
   restoreWords(null);
   byId('sealMessage').textContent='설정과 '+label+' 도장 기록을 초기화했어요.';
   rememberBoard();
@@ -4578,7 +4624,9 @@ function goHome() {
  * 출제 시 저장할 순서와 예문 번호도 정한다. 푼 문제를 제외하고 정해진 순서의 다음 문항으로 간다.
  */
 function pickRandomWordBatch(count, age){
-  const pool=[...agePools[age]];
+  const pool=roundKind==='listening'&&age===7
+    ? [...directory.values()].filter(({word})=>fitsAge(word,age,roundKind))
+    : [...agePools[age]];
   for(let i=pool.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));
     [pool[i],pool[j]]=[pool[j],pool[i]];
@@ -4586,7 +4634,12 @@ function pickRandomWordBatch(count, age){
   // 난이도의 핵심 낱말을 먼저 확보하고 나머지는 같은 연령 범위에서 복습한다.
   const isFocus = ({word}) => {
     if(age===6)return [...word].some(finalConsonant);
-    if(age===7)return sentenceClues.has(word) || [...word].filter(finalConsonant).length>=2;
+    if(age===7){
+      if(roundKind==='listening'){
+        return [...word.replace(/\s/g,'')].some(char=>!simpleFinals.has(finalConsonant(char))||/[ㄲㄸㅃㅆㅉ]/.test(initialConsonant(char)));
+      }
+      return sentenceClues.has(word) || [...word].filter(finalConsonant).length>=2;
+    }
     if(age===8)return pronunciationClues.has(word) || word.length>=4;
     return false;
   };
@@ -4648,10 +4701,12 @@ function openMode(mode,style='write',difficulty=childAge) {
   orderBtn.hidden = mode !== 'writing';
   gameScreen.classList.toggle('writing',mode==='writing');
   lastSeqStep = 0;
-  if(difficulty!==roundAge){
+  const nextKind=style==='tiles'?'puzzle':'listening';
+  if(difficulty!==roundAge||nextKind!==roundKind){
     const activeRound=wordState();
-    if(activeRound)wordRoundsByDifficulty[roundAge]=activeRound;
-    restoreWords(wordRoundsByDifficulty[difficulty]);
+    if(activeRound)wordRoundsByKind[roundKind][roundAge]=activeRound;
+    roundKind=nextKind;
+    restoreWords(wordRoundsByKind[roundKind][difficulty],difficulty);
   }
   const unstarted=!wordQuizScore&&!partial.some(Boolean);
   if(!wordQuizSet.length||wordQuizAnswered.every(Boolean)||(unstarted&&wordQuizSet.length!==quizLimit)){
