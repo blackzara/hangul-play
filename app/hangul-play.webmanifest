@@ -3,7 +3,7 @@
   "name": "한글 놀이",
   "short_name": "한글 놀이",
   "lang": "ko",
-  "start_url": "../한글게임.html",
+  "start_url": "../한글놀이.html",
   "scope": "../",
   "display": "standalone",
   "background_color": "#fff8c6",
